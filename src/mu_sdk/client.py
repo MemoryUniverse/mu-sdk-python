@@ -95,7 +95,6 @@ from mu_contracts.contracts.requests import ContextWindowRequest as _CanonicalCo
 from mu_contracts.contracts.requests import GetRequest as _CanonicalGetRequest
 from mu_contracts.contracts.requests import RecallRequest as _CanonicalRecallRequest
 from mu_contracts.contracts.views import ConsolidateView
-from mu_contracts.domain.errors import PlaneFieldRejectedError
 from mu_contracts.domain.model.memory import Visibility
 from mu_contracts.validation.plane_gate import validate_plane_fields
 from pydantic import ValidationError as _PydanticValidationError
@@ -385,11 +384,9 @@ class MemoryClient:
         agent: str | None = None,
         # AD-312 (mu-core, 2026-09-26) — canonical `AddRequest.occurred_at` (that field's own
         # docstring has the full rationale): the WORLD-TIME an activity actually occurred,
-        # asserted by the caller. PRIVATE-plane only, same reason `importance_score` joined the
-        # wire dump below only once the real route started honouring it — the legacy/shared wire
-        # shape (`MemoryCreateRequest`, Appendix A.1) is FROZEN and does not carry this field;
-        # sending it there would be a silent no-op, so it is validated for that path the same way
-        # every other private-only field already is.
+        # asserted by the caller. Carried on BOTH wires: the private-plane body (below, once the
+        # real route honoured it — same reason `importance_score` joined the dump) and, since
+        # AD-346, the hosted/shared `MemoryCreateRequest` body (mu-core amended it additively).
         occurred_at: datetime | None = None,
     ) -> MemoryWriteResult:
         """`POST /memories` (api-mcp-surface-spec.md §4.3; Appendix A.1 for the legacy/shared wire
@@ -479,14 +476,6 @@ class MemoryClient:
             return _parse_add_response(response.json_body)
 
         # ---- shared/legacy wire path — byte-identical to this method's pre-R2 behavior ----
-        if occurred_at is not None:
-            # AD-312 parity: the FROZEN `MemoryCreateRequest` body (Appendix A.1) has no
-            # `occurred_at`, so forwarding it would be a silent no-op — fail loud instead.
-            raise PlaneFieldRejectedError(
-                "occurred_at",
-                plane="private",
-                reason="the shared/legacy POST /memories body is frozen and carries no occurred_at",
-            )
         effective_visibility = visibility if visibility is not None else Visibility.SHARED
         legacy_request = _LegacyAddRequest(
             content=content,
@@ -497,6 +486,9 @@ class MemoryClient:
             predicate=predicate,
             object=object,
             metadata=metadata or {},
+            # AD-346: the hosted `MemoryCreateRequest` now carries it; `exclude_none` below keeps
+            # an omitted value off the wire (byte-identical to the pre-AD-346 body).
+            occurred_at=occurred_at,
         )
         response = await self._execute(
             "POST",

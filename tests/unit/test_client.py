@@ -548,11 +548,40 @@ async def test_private_plane_add_omits_occurred_at_when_not_supplied() -> None:
     }
 
 
-async def test_shared_legacy_add_rejects_occurred_at_instead_of_dropping_it() -> None:
-    """AD-312 parity: the frozen shared `MemoryCreateRequest` body has no `occurred_at`, so a
-    caller asserting a world-time must get a loud error, never a silent no-op."""
-    transport = _transport({})
+async def test_shared_legacy_add_sends_occurred_at_on_the_hosted_wire() -> None:
+    """AD-346: the hosted `POST /memories` body (`MemoryCreateRequest`) now carries `occurred_at`,
+    so the shared path SENDS it. It used to raise `PlaneFieldRejectedError` (AD-312 parity) because
+    the frozen body could not carry it; the capability was local-only over the wire."""
+    transport = _transport(
+        {
+            "memory_id": "mem-1",
+            "content_hash": "abc123",
+            "promoted": True,
+            "tiers_written": ["stm", "mtm"],
+            "namespace": "mu/default/org/shared/u1/s1",
+            "events_emitted": [],
+        }
+    )
     async with MemoryClient(settings=_settings(), transport=transport) as client:
-        with pytest.raises(PlaneFieldRejectedError):
-            await client.add("hello", occurred_at=datetime(2023, 5, 7, tzinfo=UTC))
-    assert transport.calls == []
+        await client.add("hello", occurred_at=datetime(2023, 5, 7, 13, 56, tzinfo=UTC))
+    body = transport.calls[0]["json_body"]
+    assert transport.calls[0]["path"] == "/memories"
+    assert body["occurred_at"] == "2023-05-07T13:56:00Z"
+    assert body["content"] == "hello" and body["visibility"] == "shared"
+
+
+async def test_shared_legacy_add_omits_occurred_at_when_not_supplied() -> None:
+    """Byte-identical pre-AD-346 body: no `occurred_at` key when the caller asserted nothing."""
+    transport = _transport(
+        {
+            "memory_id": "mem-1",
+            "content_hash": "abc123",
+            "promoted": False,
+            "tiers_written": ["stm"],
+            "namespace": "mu/default/org/shared/u1/s1",
+            "events_emitted": [],
+        }
+    )
+    async with MemoryClient(settings=_settings(), transport=transport) as client:
+        await client.add("hello")
+    assert "occurred_at" not in transport.calls[0]["json_body"]

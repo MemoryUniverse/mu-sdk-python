@@ -31,6 +31,8 @@ memory simple list verb, out of Decision B's `add`/`recall`/`get`/`build_context
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from mu_contracts.contracts.memory import (
     ContentType,
     MemoryResponse,
@@ -83,6 +85,12 @@ class MemoryCreateRequest(BaseModel):
     predicate: str | None = None
     object: str | None = None
     metadata: dict[str, str] = Field(default_factory=dict)
+    # AD-346: the WORLD-TIME the activity occurred, asserted by the caller — the hosted-wire half of
+    # canonical `AddRequest.occurred_at` (mu-core `contracts/requests.py`, which carries the full
+    # rationale). Optional/additive: `exclude_none` keeps an omitted value off the wire, so the body
+    # is byte-identical to the pre-AD-346 one. Mirrors `mu_contracts.contracts.requests.
+    # MemoryCreateRequest` field-for-field (pinned by `test_add_surface_parity.py`).
+    occurred_at: datetime | None = None
 
 
 class MemoryListResponse(BaseModel):
