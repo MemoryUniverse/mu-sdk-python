@@ -546,3 +546,13 @@ async def test_private_plane_add_omits_occurred_at_when_not_supplied() -> None:
         "user": "u1",
         "session": "s1",
     }
+
+
+async def test_shared_legacy_add_rejects_occurred_at_instead_of_dropping_it() -> None:
+    """AD-312 parity: the frozen shared `MemoryCreateRequest` body has no `occurred_at`, so a
+    caller asserting a world-time must get a loud error, never a silent no-op."""
+    transport = _transport({})
+    async with MemoryClient(settings=_settings(), transport=transport) as client:
+        with pytest.raises(PlaneFieldRejectedError):
+            await client.add("hello", occurred_at=datetime(2023, 5, 7, tzinfo=UTC))
+    assert transport.calls == []

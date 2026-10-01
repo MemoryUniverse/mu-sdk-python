@@ -95,6 +95,7 @@ from mu_contracts.contracts.requests import ContextWindowRequest as _CanonicalCo
 from mu_contracts.contracts.requests import GetRequest as _CanonicalGetRequest
 from mu_contracts.contracts.requests import RecallRequest as _CanonicalRecallRequest
 from mu_contracts.contracts.views import ConsolidateView
+from mu_contracts.domain.errors import PlaneFieldRejectedError
 from mu_contracts.domain.model.memory import Visibility
 from mu_contracts.validation.plane_gate import validate_plane_fields
 from pydantic import ValidationError as _PydanticValidationError
@@ -478,6 +479,14 @@ class MemoryClient:
             return _parse_add_response(response.json_body)
 
         # ---- shared/legacy wire path — byte-identical to this method's pre-R2 behavior ----
+        if occurred_at is not None:
+            # AD-312 parity: the FROZEN `MemoryCreateRequest` body (Appendix A.1) has no
+            # `occurred_at`, so forwarding it would be a silent no-op — fail loud instead.
+            raise PlaneFieldRejectedError(
+                "occurred_at",
+                plane="private",
+                reason="the shared/legacy POST /memories body is frozen and carries no occurred_at",
+            )
         effective_visibility = visibility if visibility is not None else Visibility.SHARED
         legacy_request = _LegacyAddRequest(
             content=content,
